@@ -180,7 +180,7 @@ const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
 
 async function load(){
   try{
-    const r = await fetch(`${SB_URL}/rest/v1/items?select=id,title,price,image_url,link,sort,reserved&order=sort.asc,id.asc`, { headers: H });
+    const r = await fetch(`${SB_URL}/rest/v1/items?select=id,title,price,image_url,link,sort,reserved&order=reserved.asc,sort.asc,id.asc`, { headers: H });
     if(!r.ok) throw new Error(r.status);
     items = await r.json();
     render();
