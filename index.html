@@ -82,6 +82,7 @@
   .title{font-weight:700;font-size:1.02rem;margin:14px 4px 4px;line-height:1.35;min-height:2.7em}
   .price{font-family:'Rubik',sans-serif;font-weight:700;font-size:1.25rem;color:var(--pink-deep);margin:0 4px 14px}
   .spacer{flex:1}
+  .multi{font-size:.8rem;color:var(--muted);margin:-8px 4px 12px}
   .btn{
     font-family:'Rubik',sans-serif;font-weight:700;font-size:1rem;letter-spacing:.02em;
     width:100%;padding:13px 16px;border:none;border-radius:16px;cursor:pointer;color:#fff;
@@ -180,9 +181,11 @@ const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
 
 async function load(){
   try{
-    const r = await fetch(`${SB_URL}/rest/v1/items?select=id,title,price,image_url,link,sort,reserved&order=reserved.asc,sort.asc,id.asc`, { headers: H });
+    const r = await fetch(`${SB_URL}/rest/v1/items?select=id,title,price,image_url,link,sort,reserved,unlimited&order=sort.asc,id.asc`, { headers: H });
     if(!r.ok) throw new Error(r.status);
-    items = await r.json();
+    const my = tokens();
+    items = (await r.json()).map(it => ({ ...it, shown: it.reserved || (it.unlimited && !!my[it.id]) }));
+    items.sort((a, b) => (a.shown - b.shown) || (a.sort - b.sort) || (a.id - b.id));
     render();
   }catch(e){
     statusEl.textContent = 'Не получилось загрузить список 😢 Обнови страницу чуть позже.';
@@ -200,19 +203,20 @@ function render(){
   }
   statusEl.style.display = 'none';
   grid.innerHTML = items.map(it => {
-    const mine = it.reserved && my[it.id];
+    const mine = it.shown && my[it.id];
     return `
-    <article class="card ${it.reserved ? 'reserved' : ''} ${mine ? 'mine' : ''}">
-      <a class="img-wrap" href="${esc(safeUrl(it.link))}" target="_blank" rel="noopener" ${it.reserved ? 'tabindex="-1" aria-disabled="true"' : ''}>
+    <article class="card ${it.shown ? 'reserved' : ''} ${mine ? 'mine' : ''}">
+      <a class="img-wrap" href="${esc(safeUrl(it.link))}" target="_blank" rel="noopener" ${it.shown ? 'tabindex="-1" aria-disabled="true"' : ''}>
         <img src="${esc(it.image_url)}" alt="${esc(it.title)}" loading="lazy">
         <span class="go">открыть ↗</span>
       </a>
       <div class="stamp">${mine ? 'ТЫ ЗАБРОНИЛ(А)' : 'ЗАБРОНИРОВАНО'}</div>
       <div class="title">${esc(it.title)}</div>
       <div class="price">${esc(it.price)}</div>
+      ${it.unlimited && !it.shown ? '<div class="multi">🎁 можно дарить нескольким гостям</div>' : ''}
       <div class="spacer"></div>
-      <button class="btn" data-id="${it.id}" ${it.reserved ? 'disabled' : ''}>
-        ${it.reserved ? 'Забронировано ❄' : 'Забронировать 🎀'}
+      <button class="btn" data-id="${it.id}" ${it.shown ? 'disabled' : ''}>
+        ${it.shown ? 'Забронировано ❄' : 'Забронировать 🎀'}
       </button>
       ${mine ? `<button class="cancel" data-cancel="${it.id}">отменить мою бронь</button>` : ''}
     </article>`;
@@ -231,7 +235,8 @@ grid.addEventListener('click', async e => {
   if(b && !b.disabled){
     const id = +b.dataset.id;
     const it = items.find(x => x.id === id);
-    if(!confirm(`Забронировать «${it.title}»?\nДругие гости больше не смогут выбрать этот подарок.`)) return;
+    const note = it.unlimited ? 'Этот подарок могут выбрать и другие гости.' : 'Другие гости больше не смогут выбрать этот подарок.';
+    if(!confirm(`Забронировать «${it.title}»?\n${note}`)) return;
     b.disabled = true; b.textContent = 'Секунду…';
     try{
       const token = await rpc('reserve_item', { p_id: id });
@@ -248,7 +253,8 @@ grid.addEventListener('click', async e => {
     const id = +c.dataset.cancel;
     if(!confirm('Отменить бронь? Подарок снова станет доступен всем.')) return;
     try{
-      const ok = await rpc('unreserve_item', { p_id: id, p_token: tokens()[id] });
+      const it = items.find(x => x.id === id);
+      const ok = it && it.unlimited ? true : await rpc('unreserve_item', { p_id: id, p_token: tokens()[id] });
       const t = tokens(); delete t[id]; saveTokens(t);
       toast(ok ? 'Бронь отменена' : 'Не получилось отменить');
     }catch{ toast('Не получилось, попробуй ещё раз'); }
